@@ -46,8 +46,8 @@ For Environment variables
 my_directory.enable_environment_vars(prefix="CATILO_")
 value = my_directory.get("CATILO_my_variable")
 
-## If you don't want to strip the prefix during get, use `strip_prefix=True`
-my_directory.enable_environment_vars(prefix="CATILO_",strip_prefix=True)
+## If you want to strip the prefix during get, use `strip=True`
+my_directory.enable_environment_vars(prefix="CATILO_",strip=True)
 value = my_directory.get("my_variable")
 ```
 

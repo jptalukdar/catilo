@@ -3,7 +3,6 @@ import os
 import yaml
 import json
 from flatten_dict import flatten
-import unittest
 import jsonpath_ng
 import warnings
 import requests
@@ -53,9 +52,6 @@ class UnsupportedFileTypeException(Exception):
     def __str__(self):
         return self.msg
 
-    def __str__(self):
-        return str(self.value) + " is not supported. Only [yml,yaml,json] supported"
-
 class Source():
     def __init__(self,name:str,priority:int,dictionary : dict,store_flat :bool = True):
         """Initialize a variable source
@@ -102,8 +98,8 @@ class Source():
     
     def set_priority(self,priority):
         try:
-            priority = int(priority)
-        except Exception:
+            self.priority = int(priority)
+        except (TypeError, ValueError):
             raise IncorrectPriorityException(priority)
 
 class FileSource(Source):
@@ -115,8 +111,6 @@ class FileSource(Source):
     def load_file(self,path):
         try:
             variables =_load_file(path)
-            if self.store_flat:
-                variables = flatten(variables, reducer="dot", keep_empty_types=(dict, list,))
             return variables
         except FileNotFoundError as ex:
             raise Exception('Could not find file, check again')
@@ -282,7 +276,7 @@ class VariableDirectory():
             self.prioritylist[priority] = [uuid]
         self.__update_vars()
 
-    def add_source(self,name:str,priority:str,dictionary:dict):
+    def add_source(self,name:str,priority:int,dictionary:dict):
         """Allows you to add a dictionary as source
 
         Args:
@@ -349,7 +343,7 @@ class VariableDirectory():
             DuplicateSourceException: [Raises if same prefix is added twice]
         """
         identifier = "ENV_" + prefix
-        if identifier in self.sources:
+        if identifier in self.uuidMappings:
             raise DuplicateSourceException(prefix, msg=f"Environment source for prefix {prefix} is already present. Use refresh_env_vars(prefix) to refresh the vars")
 
         varsdict = self.__get_environment_vars(prefix)
@@ -410,118 +404,5 @@ class VariableDirectory():
         elif extension in ["yml","yaml"]:
             _dump_yaml(self.variables,path)
         else:
-            raise UnsupportedFileTypeException(extension,msg="Unsupported extension [{extension}] for output. Only [json,yml,yaml] supported")
+            raise UnsupportedFileTypeException(extension,msg=f"Unsupported extension [{extension}] for output. Only [json,yml,yaml] supported")
         return path
-class TestStringMethods(unittest.TestCase):
-
-    def test_runtime_priority(self):
-        varsource = VariableDirectory()
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : "val1"
-        })
-        varsource.add_runtime_var("key","val2")
-        self.assertEqual(varsource.get("key"), 'val2')
-    def test_flat_dict(self):
-        varsource = VariableDirectory()
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : {
-                "key2" : 5
-            }
-        })
-        self.assertEqual(varsource.get("key.key2"), 5)
-    def test_environment_variables(self):
-        varsource = VariableDirectory()
-        varsource.enable_environment_vars(strip=True)
-
-        self.assertEqual(varsource.get("info"),"45")
-    def test_flat_dict_keys_with_dot(self):
-        varsource = VariableDirectory()
-        varsource.add_source("test1",priority=5,dictionary={
-            "key.key1" : 
-                {"key2" : 5
-            }
-            
-                
-        })
-        self.assertEqual(varsource.get("key.key1.key2"), 5)
-
-    def test_dict_keys_with_dot_json_query(self):
-        varsource = VariableDirectory(store_flat=False)
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : {"key2" : 5
-            } 
-        })
-        self.assertEqual(varsource.jsonquery("key.key2"), [5])
-
-    def test_flat_dict_keys_with_dot_json_query(self):
-        varsource = VariableDirectory(store_flat=True)
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : {"key2" : 5
-            } 
-        })
-        self.assertNotEqual(varsource.jsonquery("key.key2"), [5])
-    
-    def test_url_source(self):
-        varsource = VariableDirectory()
-        varsource.add_url_source("SampleJson",6,"https://raw.githubusercontent.com/jptalukdar/catilo/master/tests/tests_data/json/sample1.json")
-        self.assertEqual(varsource.get("color"),"Red")
-    
-    def test_file_source(self):
-        varsource = VariableDirectory()
-        varsource.add_source("input",5,{
-            "fruit" : "apple",
-            "colour" : "red"
-        })
-        varsource.save_directory("output.json")
-
-        varsource2 = VariableDirectory()
-        varsource2.add_file_source("test",3,"output.json")
-        self.assertEqual(varsource2.get("fruit"),"apple")
-
-    def test_url_source(self):
-        with self.assertRaises(UnsupportedFileTypeException):
-            varsource = VariableDirectory()
-            varsource.add_url_source("SampleJson",6,"https://raw.githubusercontent.com/jptalukdar/catilo/master/tests/tests_data/json/sample-non-existent.json")
-
-    def test_duplicate_source(self):
-        with self.assertRaises(DuplicateSourceException):
-            varsource = VariableDirectory()
-            varsource.add_source("SampleJson",6,{})
-            varsource.add_source("SampleJson",6,{})
-
-    def test_undefined_variables(self):    
-        with self.assertRaises(UndefinedVariableException):
-            varsource = VariableDirectory()
-            varsource.add_source("SampleJson",6,{})
-            varsource.get("MyKey")
-    
-    def test_non_supported_extension(self):    
-        with self.assertRaises(UnsupportedFileTypeException):
-            varsource = VariableDirectory()
-            varsource.add_file_source("SampleJson",6,"test.xml")
-
-    def test_save_json(self):
-        varsource = VariableDirectory(store_flat=True)
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : {"key2" : 5
-            } 
-        })
-        varsource.save_directory("output.json")
-    def test_save_unknown(self):
-        with self.assertRaises(UnsupportedFileTypeException):
-            varsource = VariableDirectory(store_flat=True)
-            varsource.add_source("test1",priority=5,dictionary={
-                "key" : {"key2" : 5
-                } 
-            })
-            varsource.save_directory("output.xml",extension="xml")
-
-    def test_save_yaml(self):
-        varsource = VariableDirectory(store_flat=True)
-        varsource.add_source("test1",priority=5,dictionary={
-            "key" : {"key2" : 5
-            } 
-        })
-        varsource.save_directory("output.yml",extension="yml")
-if __name__ == '__main__':
-    unittest.main()
